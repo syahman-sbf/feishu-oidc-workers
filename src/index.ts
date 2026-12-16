@@ -43,6 +43,7 @@ async function generateIdToken(userInfo: FeishuUserInfo, clientId: string, nonce
     // 标准声明
     name: userInfo.name,
     email: transformEmail(userInfo, env),
+    email_verified: feishuEmail(userInfo) !== undefined,
     picture: userInfo.avatar_url,
   };
 
@@ -268,7 +269,9 @@ export default {
       return new Response(JSON.stringify({
         sub: userInfoFeishu.data.open_id,
         name: userInfoFeishu.data.name,
-        email: userInfoFeishu.data.email,
+        // The same email as the ID token, so clients that read userinfo (Orbit) see the same address.
+        email: transformEmail(userInfoFeishu.data, env),
+        email_verified: feishuEmail(userInfoFeishu.data) !== undefined,
         phone_number: userInfoFeishu.data.mobile || undefined,
         preferred_username: userInfoFeishu.data.name || undefined,
       } satisfies OpenIDUserInfoSuccessResponse), {
@@ -322,6 +325,16 @@ function truncateCode(feishuCode: string): string {
   return feishuCode.substring(0, 256); // Use trivial truncate for now. TODO: use SHA-256 instead.
 }
 
+/**
+ * The email Feishu gives for the user: the enterprise email, else the contact email. Both are set in this tenant's
+ * Feishu admin console, and this app is a self-built app that only the tenant's users can authorize, so the address
+ * counts as verified. Before you make the app available to other tenants, check `tenant_key` here.
+ */
+function feishuEmail(userInfo: FeishuUserInfo): string | undefined {
+  return userInfo.enterprise_email || userInfo.email || undefined;
+}
+
+/** {@link feishuEmail}, or a made-up `name@DOMAIN` that is never marked verified. */
 function transformEmail(userInfo: FeishuUserInfo, env: Env): string {
-  return userInfo.enterprise_email || userInfo.email || `${userInfo.name}@${env.DOMAIN || 'example.com'}`;
+  return feishuEmail(userInfo) ?? `${userInfo.name}@${env.DOMAIN || 'example.com'}`;
 }
